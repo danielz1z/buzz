@@ -11125,11 +11125,22 @@ export function maybeInstallE2eTauriMocks() {
           await new Promise((resolve) => window.setTimeout(resolve, delayMs));
         }
         const href = (payload as { href?: string }).href;
+        const includeMedia =
+          (payload as { includeMedia?: boolean }).includeMedia ?? true;
         const metadataByHref = activeConfig?.mock?.linkPreviewMetadataByHref;
-        if (href && metadataByHref && Object.hasOwn(metadataByHref, href)) {
-          return metadataByHref[href];
-        }
-        return activeConfig?.mock?.linkPreviewMetadata ?? null;
+        const metadata =
+          href && metadataByHref && Object.hasOwn(metadataByHref, href)
+            ? metadataByHref[href]
+            : (activeConfig?.mock?.linkPreviewMetadata ?? null);
+        if (!metadata || includeMedia) return metadata;
+        return {
+          ...metadata,
+          faviconDataUrl: null,
+          imageDataUrl: null,
+          imageDomain: null,
+          imageFetchState: "none",
+          mediaPending: true,
+        };
       }
       case "apply_workspace": {
         const applyDelayMs = activeConfig?.mock?.applyCommunityDelayMs ?? 0;
