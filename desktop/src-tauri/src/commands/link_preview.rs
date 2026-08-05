@@ -47,6 +47,7 @@ pub struct LinkPreviewMetadata {
     image_fetch_state: LinkPreviewImageFetchState,
     image_retry_after_ms: Option<u64>,
     favicon_data_url: Option<String>,
+    media_pending: bool,
 }
 
 #[tauri::command]
@@ -98,6 +99,7 @@ async fn fetch_link_preview_metadata_inner(
             return Ok(None);
         };
         if !include_media {
+            metadata.media_pending = true;
             return Ok(Some(metadata));
         }
         let image_url = extract_image_url(&body, &url);
@@ -509,6 +511,7 @@ fn extract_link_preview_metadata(html: &str) -> Option<LinkPreviewMetadata> {
         image_fetch_state: LinkPreviewImageFetchState::None,
         image_retry_after_ms: None,
         favicon_data_url: None,
+        media_pending: false,
     })
 }
 
@@ -696,6 +699,7 @@ mod tests {
                 image_fetch_state: LinkPreviewImageFetchState::None,
                 image_retry_after_ms: None,
                 favicon_data_url: None,
+                media_pending: false,
             })
         );
     }

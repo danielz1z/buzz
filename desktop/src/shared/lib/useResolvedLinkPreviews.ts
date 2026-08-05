@@ -28,6 +28,7 @@ export type LinkPreviewMetadata = {
   imageFetchState?: LinkPreviewImageFetchState;
   imageRetryAfterMs?: number | null;
   faviconDataUrl?: string | null;
+  mediaPending?: boolean;
 };
 
 type MetadataCacheEntry = {
@@ -198,8 +199,23 @@ function fetchLinkPreviewMetadata(
   );
 }
 
+function fetchLinkPreviewMedia(
+  href: string,
+): Promise<LinkPreviewMetadata | null> {
+  return invokeTauri<LinkPreviewMetadata | null>(
+    "fetch_link_preview_metadata",
+    {
+      href,
+      includeMedia: true,
+    },
+  );
+}
+
 const metadataLoader = createMetadataLoader({
   fetcher: fetchLinkPreviewMetadata,
+});
+const mediaLoader = createMetadataLoader({
+  fetcher: fetchLinkPreviewMedia,
 });
 const entityTitleLoader = createMetadataLoader({
   fetcher: async (href) => {
@@ -241,6 +257,7 @@ const entityTitleLoader = createMetadataLoader({
 /** Clear ephemeral metadata when the active relay/community changes. */
 export function resetLinkPreviewMetadataCache(): void {
   metadataLoader.reset();
+  mediaLoader.reset();
   entityTitleLoader.reset();
 }
 
@@ -280,16 +297,19 @@ export function resolveLinkPreview(
   }
 
   const hasImage = Boolean(metadata.imageDataUrl && metadata.imageDomain);
-  const imageState: LinkPreviewImageState = hasImage
-    ? "image"
-    : metadata.imageFetchState === "image" ||
-        metadata.imageFetchState === "transient_failure" ||
-        metadata.imageFetchState === "rejected"
-      ? "fallback"
-      : "none";
+  const imageState: LinkPreviewImageState = metadata.mediaPending
+    ? "pending"
+    : hasImage
+      ? "image"
+      : metadata.imageFetchState === "image" ||
+          metadata.imageFetchState === "transient_failure" ||
+          metadata.imageFetchState === "rejected"
+        ? "fallback"
+        : "none";
   return {
     ...preview,
-    snapshotReady: !preview.href.startsWith("buzz://"),
+    snapshotReady:
+      !preview.href.startsWith("buzz://") && !metadata.mediaPending,
     title: shouldResolveTitle(preview) ? metadata.title : preview.title,
     description: metadata.description,
     faviconDataUrl: metadata.faviconDataUrl,
@@ -363,6 +383,19 @@ export function useResolvedLinkPreviews(
                 : { ...current, [result.key]: result.metadata },
             );
             scheduleRetry(result, loader);
+            if (loader !== metadataLoader || result.metadata === null) return;
+            cancelScheduledLoads.push(
+              scheduleAfterPaint(() => {
+                void mediaLoader.load(preview.href).then((mediaResult) => {
+                  if (cancelled || mediaResult.metadata === null) return;
+                  setResolvedMetadata((current) => ({
+                    ...current,
+                    [mediaResult.key]: mediaResult.metadata,
+                  }));
+                  scheduleRetry(mediaResult, mediaLoader);
+                });
+              }),
+            );
           });
         }),
       );
