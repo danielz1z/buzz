@@ -367,6 +367,20 @@ export function useResolvedLinkPreviews(
     };
 
     const cancelScheduledLoads: Array<() => void> = [];
+    const scheduleMediaLoad = (href: string) => {
+      cancelScheduledLoads.push(
+        scheduleWhenIdle(() => {
+          void mediaLoader.load(href).then((mediaResult) => {
+            if (cancelled || mediaResult.metadata === null) return;
+            setResolvedMetadata((current) => ({
+              ...current,
+              [mediaResult.key]: mediaResult.metadata,
+            }));
+            scheduleRetry(mediaResult, mediaLoader);
+          });
+        }),
+      );
+    };
     for (const preview of previews) {
       const loader = preview.href.startsWith("buzz://")
         ? entityTitleLoader
@@ -379,6 +393,9 @@ export function useResolvedLinkPreviews(
             : { ...current, [cached.key]: cached.metadata },
         );
         scheduleRetry(cached, loader);
+        if (loader === metadataLoader && cached.metadata?.mediaPending) {
+          scheduleMediaLoad(preview.href);
+        }
         continue;
       }
 
@@ -393,18 +410,7 @@ export function useResolvedLinkPreviews(
             );
             scheduleRetry(result, loader);
             if (loader !== metadataLoader || result.metadata === null) return;
-            cancelScheduledLoads.push(
-              scheduleWhenIdle(() => {
-                void mediaLoader.load(preview.href).then((mediaResult) => {
-                  if (cancelled || mediaResult.metadata === null) return;
-                  setResolvedMetadata((current) => ({
-                    ...current,
-                    [mediaResult.key]: mediaResult.metadata,
-                  }));
-                  scheduleRetry(mediaResult, mediaLoader);
-                });
-              }),
-            );
+            scheduleMediaLoad(preview.href);
           });
         }),
       );
