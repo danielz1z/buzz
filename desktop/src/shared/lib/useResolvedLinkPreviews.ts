@@ -68,6 +68,15 @@ function scheduleAfterPaint(task: () => void): () => void {
   };
 }
 
+function scheduleWhenIdle(task: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const idleId = requestIdleCallback(task, { timeout: 1_000 });
+    return () => cancelIdleCallback(idleId);
+  }
+  const timeoutId = setTimeout(task, 250);
+  return () => clearTimeout(timeoutId);
+}
+
 function metadataCacheKey(href: string): string {
   try {
     const url = new URL(href);
@@ -385,7 +394,7 @@ export function useResolvedLinkPreviews(
             scheduleRetry(result, loader);
             if (loader !== metadataLoader || result.metadata === null) return;
             cancelScheduledLoads.push(
-              scheduleAfterPaint(() => {
+              scheduleWhenIdle(() => {
                 void mediaLoader.load(preview.href).then((mediaResult) => {
                   if (cancelled || mediaResult.metadata === null) return;
                   setResolvedMetadata((current) => ({
