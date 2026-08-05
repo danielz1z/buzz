@@ -103,38 +103,19 @@ async fn fetch_link_preview_metadata_inner(
             return Ok(Some(metadata));
         }
         let image_url = extract_image_url(&body, &url);
-        let favicon_url = extract_favicon_url(&body, &url);
-        let (image_result, favicon_result) = tokio::join!(
-            async {
-                match image_url {
-                    Some(image_url) => Some(
-                        tokio::time::timeout(
-                            PREVIEW_FETCH_TIMEOUT,
-                            fetch_sanitized_image(image_url, false),
-                        )
-                        .await
-                        .unwrap_or(Err(ImageFetchError::Transient { retry_after: None })),
-                    ),
-                    None => None,
-                }
-            },
-            async {
-                match favicon_url {
-                    Some(favicon_url) => tokio::time::timeout(
-                        PREVIEW_FETCH_TIMEOUT,
-                        fetch_sanitized_image(favicon_url, true),
-                    )
-                    .await
-                    .ok(),
-                    None => None,
-                }
-            }
-        );
+        let image_result = match image_url {
+            Some(image_url) => Some(
+                tokio::time::timeout(
+                    PREVIEW_FETCH_TIMEOUT,
+                    fetch_sanitized_image(image_url, false),
+                )
+                .await
+                .unwrap_or(Err(ImageFetchError::Transient { retry_after: None })),
+            ),
+            None => None,
+        };
 
         apply_image_result(&mut metadata, image_result);
-        if let Some(Ok((data_url, _))) = favicon_result {
-            metadata.favicon_data_url = Some(data_url);
-        }
         return Ok(Some(metadata));
     }
 
