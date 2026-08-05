@@ -245,53 +245,6 @@ async fn read_limited_bytes(response: reqwest::Response, limit: usize) -> Result
     Ok(bytes)
 }
 
-fn extract_favicon_url(html: &str, page_url: &Url) -> Option<Url> {
-    let lower = html.to_ascii_lowercase();
-    let mut search_from = 0;
-    let mut fallback = None;
-
-    while let Some(relative_start) = lower[search_from..].find("<link") {
-        let start = search_from + relative_start;
-        let Some(relative_end) = lower[start..].find('>') else {
-            break;
-        };
-        let end = start + relative_end + 1;
-        let tag = &html[start..end];
-        let rel = attr_value(tag, "rel");
-        let is_icon = rel.as_ref().is_some_and(|value| {
-            value.split_ascii_whitespace().any(|token| {
-                token.eq_ignore_ascii_case("icon") || token.eq_ignore_ascii_case("apple-touch-icon")
-            })
-        });
-        if is_icon {
-            if let Some(href) = attr_value(tag, "href") {
-                if let Ok(url) = page_url.join(href.trim()) {
-                    let declared_type = attr_value(tag, "type");
-                    let is_supported_raster = declared_type.as_ref().is_some_and(|value| {
-                        matches!(
-                            value.to_ascii_lowercase().as_str(),
-                            "image/jpeg" | "image/png" | "image/webp"
-                        )
-                    }) || matches!(
-                        url.path()
-                            .rsplit_once('.')
-                            .map(|(_, extension)| extension.to_ascii_lowercase())
-                            .as_deref(),
-                        Some("jpg" | "jpeg" | "png" | "webp")
-                    );
-                    if is_supported_raster {
-                        return Some(url);
-                    }
-                    fallback.get_or_insert(url);
-                }
-            }
-        }
-        search_from = end;
-    }
-
-    fallback
-}
-
 fn extract_image_url(html: &str, page_url: &Url) -> Option<Url> {
     let raw = extract_meta_content(html, "property", "og:image")
         .or_else(|| extract_meta_content(html, "property", "og:image:secure_url"))
@@ -639,10 +592,9 @@ fn decode_html_entities(value: &str) -> String {
 mod tests {
     use super::rate_limit::MAX_IMAGE_RETRY_AFTER;
     use super::{
-        apply_image_result, declares_animation, extract_favicon_url, extract_image_url,
-        extract_link_preview_metadata, is_html_response, read_bytes_prefix, retry_after_duration,
-        sanitize_image, ImageFetchError, LinkPreviewImageFetchState, LinkPreviewMetadata,
-        MAX_METADATA_DESCRIPTION_CHARS,
+        apply_image_result, declares_animation, extract_image_url, extract_link_preview_metadata,
+        is_html_response, read_bytes_prefix, retry_after_duration, sanitize_image, ImageFetchError,
+        LinkPreviewImageFetchState, LinkPreviewMetadata, MAX_METADATA_DESCRIPTION_CHARS,
     };
     use axum::{body::Body, http::Response, routing::get, Router};
     use base64::Engine as _;
@@ -751,40 +703,6 @@ mod tests {
             .and_then(|metadata| metadata.description)
             .unwrap();
         assert_eq!(extracted.chars().count(), MAX_METADATA_DESCRIPTION_CHARS);
-    }
-
-    #[test]
-    fn favicon_metadata_resolves_relative_icon_links() {
-        let page = Url::parse("https://example.com/articles/one").unwrap();
-        let html = r#"<link rel="stylesheet" href="styles.css">
-          <link href="../favicon.png" rel="shortcut icon">"#;
-        assert_eq!(
-            extract_favicon_url(html, &page).unwrap().as_str(),
-            "https://example.com/favicon.png"
-        );
-    }
-
-    #[test]
-    fn favicon_metadata_prefers_a_supported_raster_candidate() {
-        let page = Url::parse("https://github.com/block/buzz").unwrap();
-        let html = r#"<link rel="mask-icon" href="https://assets.example/favicon.svg">
-          <link rel="alternate icon" type="image/png" href="https://assets.example/favicon.png">
-          <link rel="icon" type="image/svg+xml" href="https://assets.example/favicon.svg">"#;
-        assert_eq!(
-            extract_favicon_url(html, &page).unwrap().as_str(),
-            "https://assets.example/favicon.png"
-        );
-    }
-
-    #[test]
-    fn favicon_metadata_uses_touch_icon_before_unsupported_ico() {
-        let page = Url::parse("https://twitter.com/tellaho").unwrap();
-        let html = r#"<link rel="icon" href="/favicon.ico">
-          <link rel="apple-touch-icon" sizes="192x192" href="/apple-touch-icon.png">"#;
-        assert_eq!(
-            extract_favicon_url(html, &page).unwrap().as_str(),
-            "https://twitter.com/apple-touch-icon.png"
-        );
     }
 
     #[test]
