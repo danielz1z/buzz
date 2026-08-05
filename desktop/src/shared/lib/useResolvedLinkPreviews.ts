@@ -193,6 +193,7 @@ function fetchLinkPreviewMetadata(
     "fetch_link_preview_metadata",
     {
       href,
+      includeMedia: false,
     },
   );
 }

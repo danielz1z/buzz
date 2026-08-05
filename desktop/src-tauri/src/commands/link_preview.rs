@@ -52,10 +52,11 @@ pub struct LinkPreviewMetadata {
 #[tauri::command]
 pub async fn fetch_link_preview_metadata(
     href: String,
+    include_media: Option<bool>,
 ) -> Result<Option<LinkPreviewMetadata>, String> {
     tokio::time::timeout(
         PREVIEW_TOTAL_TIMEOUT,
-        fetch_link_preview_metadata_inner(href),
+        fetch_link_preview_metadata_inner(href, include_media.unwrap_or(true)),
     )
     .await
     .map_err(|_| "link preview request timed out".to_string())?
@@ -63,6 +64,7 @@ pub async fn fetch_link_preview_metadata(
 
 async fn fetch_link_preview_metadata_inner(
     href: String,
+    include_media: bool,
 ) -> Result<Option<LinkPreviewMetadata>, String> {
     let mut url = Url::parse(href.trim()).map_err(|error| format!("invalid URL: {error}"))?;
     validate_public_https_url(&url).await?;
@@ -95,6 +97,9 @@ async fn fetch_link_preview_metadata_inner(
         let Some(mut metadata) = extract_link_preview_metadata(&body) else {
             return Ok(None);
         };
+        if !include_media {
+            return Ok(Some(metadata));
+        }
         let image_url = extract_image_url(&body, &url);
         let favicon_url = extract_favicon_url(&body, &url);
         let (image_result, favicon_result) = tokio::join!(
